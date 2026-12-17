@@ -2,8 +2,9 @@
  * Build: copies the extension into dist/ with every .js file obfuscated,
  * then zips it as dist/reel-seeker.zip for distribution.
  *
- * NOTE: the Chrome Web Store forbids obfuscated code (minification is fine,
- * obfuscation is not) — this build is for direct/unpacked distribution only.
+ * Pass --no-obfuscate to copy the JS verbatim instead — that build is the one
+ * to upload to the Chrome Web Store, which forbids obfuscated code
+ * (minification is fine, obfuscation is not).
  */
 const fs = require("fs");
 const path = require("path");
@@ -12,6 +13,7 @@ const JavaScriptObfuscator = require("javascript-obfuscator");
 
 const ROOT = path.join(__dirname, "..");
 const DIST = path.join(ROOT, "dist");
+const OBFUSCATE = !process.argv.includes("--no-obfuscate");
 
 // Everything the extension ships. JS is obfuscated, the rest copied verbatim.
 const STATIC = ["manifest.json", "rules.json", "icons", "background.js"];
@@ -64,7 +66,7 @@ function copyRecursive(src, dest) {
     return;
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  if (src.endsWith(".js")) {
+  if (OBFUSCATE && src.endsWith(".js")) {
     const rel = path.relative(ROOT, src).split(path.sep).join("/");
     const code = fs.readFileSync(src, "utf8");
     const out = JavaScriptObfuscator.obfuscate(code, optionsFor(rel));
@@ -95,6 +97,10 @@ try {
 }
 
 console.log("\nBuild done → " + path.relative(ROOT, DIST));
-console.log(
-  "Reminder: obfuscated builds are for direct distribution only — the Chrome Web Store rejects obfuscated code."
-);
+if (OBFUSCATE) {
+  console.log(
+    "Reminder: obfuscated builds are for direct distribution only — the Chrome Web Store rejects obfuscated code."
+  );
+} else {
+  console.log("Plain build (no obfuscation) — safe for the Chrome Web Store.");
+}

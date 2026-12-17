@@ -1,10 +1,11 @@
 {
   "name": "ig-reels-seekbar",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Build tooling for the Reel Seeker Chrome extension.",
   "scripts": {
-    "build": "node scripts/build.js"
+    "build": "node scripts/build.js",
+    "build:plain": "node scripts/build.js --no-obfuscate"
   },
   "devDependencies": {
     "javascript-obfuscator": "^4.1.1"

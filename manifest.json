@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ReelFlow — Video Controls & Downloader for Instagram",
   "short_name": "ReelFlow",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Seek bar, playback speed, skip, auto-next and one-click downloads for Instagram Reels and posts, plus a side panel player.",
   "icons": {
     "16": "icons/icon16.png",

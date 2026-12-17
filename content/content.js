@@ -18,7 +18,16 @@
   window.__reelSeekerLoaded = true;
 
   const BAR_H = 44;
-  const SPEEDS = [1, 1.25, 1.5, 2, 0.5];
+  // Below this bar width the inline track shrinks to a stub, so the bar
+  // switches to two rows: the controls, then a full-width track along the
+  // very bottom edge. The track row is thin enough to pass underneath
+  // Instagram's audio button, which stays level with the controls row.
+  const COMPACT_W = 420;
+  const TRACK_ROW_H = 12;
+  const COMPACT_CTRL_H = 30;
+  const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  const HOLD_SPEED = 2;
+  const HOLD_DELAY_MS = 400;
 
   // ---- URL reporting --------------------------------------------------
   // The side panel hosts us in a cross-origin iframe, so it cannot read our
@@ -199,7 +208,15 @@
     autoNext: false,
     downloads: true,
     speed: 1,
-    skip: 10
+    skip: 10,
+    // Volume level (0–1) re-applied to every video; wantSound remembers
+    // whether the user last had sound on, so it can be restored after a
+    // page load (once the user has interacted — browsers block it before).
+    volume: 1,
+    rememberVolume: true,
+    wantSound: false,
+    // Press-and-hold on the video plays at 2× until released.
+    holdSpeed: true
   };
   const settings = Object.assign({}, DEFAULT_SETTINGS);
   try {
@@ -285,6 +302,18 @@
     .track:hover .thumb, #bar.dragging .thumb { opacity: 1; }
     .track:hover .rail, .track:hover .buffered, .track:hover .fill { height: 6px; }
 
+    /* Narrow video: the track gets its own full-width row at the very
+       bottom, the controls sit above it (current / duration side by side). */
+    #bar.compact {
+      flex-wrap: wrap; align-content: flex-end;
+      height: ${BAR_H + TRACK_ROW_H}px;
+    }
+    #bar.compact .track { order: 1; flex: 0 0 100%; height: ${TRACK_ROW_H}px; }
+    #bar.compact .ig-slot { height: ${COMPACT_CTRL_H}px; }
+    #bar.compact .time { min-width: 0; }
+    #bar.compact .time.dur { text-align: left; margin-right: auto; opacity: .8; }
+    #bar.compact .time.dur::before { content: "/ "; }
+
     .speed {
       font-size: 12px; font-weight: 700; min-width: 40px; text-align: center;
       padding: 4px 6px;
@@ -307,6 +336,103 @@
       animation: rs-spin .7s linear infinite;
     }
     @keyframes rs-spin { to { transform: rotate(360deg); } }
+
+    /* Narrowest videos: drop the least-used pieces so nothing overflows. */
+    #bar.tiny .pipbtn, #bar.tiny .time.dur { display: none; }
+    #bar.tiny .time.cur { margin-right: auto; }
+
+    /* Pop-ups above a bar button: volume slider (hover) and speed menu
+       (click). The wrapper keeps the hover alive across the gap. */
+    .pop-wrap { position: relative; display: flex; flex-shrink: 0; pointer-events: auto; }
+    .pop {
+      position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+      display: none; padding-bottom: 6px; pointer-events: auto;
+    }
+    .pop-wrap.open .pop, .vol-wrap:hover .pop, .vol-wrap.dragging .pop { display: block; }
+    .pop-inner {
+      background: rgba(20,20,20,.94); border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.5);
+    }
+    .volbox {
+      width: 32px; height: 104px; padding: 12px 0; display: flex;
+      justify-content: center; cursor: pointer; touch-action: none;
+    }
+    .volrail {
+      position: relative; width: 4px; height: 100%; border-radius: 4px;
+      background: rgba(255,255,255,.3);
+    }
+    .volfill {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 100%;
+      border-radius: 4px; background: #ff2d6f;
+    }
+    .volthumb {
+      position: absolute; left: 50%; bottom: 100%; width: 12px; height: 12px;
+      border-radius: 50%; background: #fff; transform: translate(-50%, 50%);
+      box-shadow: 0 1px 4px rgba(0,0,0,.5);
+    }
+    .speedmenu {
+      padding: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px;
+      width: 112px;
+    }
+    .speedmenu button {
+      all: unset; box-sizing: border-box; font-family: inherit; font-size: 12px;
+      font-weight: 600; color: #fff; padding: 6px 0; text-align: center;
+      border-radius: 6px; cursor: pointer;
+    }
+    .speedmenu button:hover { background: rgba(255,255,255,.16); }
+    .speedmenu button.cur { background: #ff2d6f; }
+
+    /* Floating UI outside the bar: hold-to-2× badge, progress toast, the
+       profile "Bulk download" pill and its selection toolbar. */
+    .ui {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff; user-select: none; -webkit-user-select: none;
+    }
+    .badge {
+      position: fixed; display: none; transform: translateX(-50%);
+      padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.65);
+      font-size: 13px; font-weight: 700; pointer-events: none;
+    }
+    .badge.show { display: block; }
+    .toast {
+      position: fixed; right: 20px; bottom: 72px; display: none;
+      align-items: center; gap: 10px; max-width: 340px; padding: 10px 14px;
+      border-radius: 10px; background: rgba(20,20,20,.95);
+      box-shadow: 0 6px 24px rgba(0,0,0,.45); font-size: 13px; line-height: 1.35;
+    }
+    .toast.show { display: flex; }
+    .toast button, .bulkbar button, .pill {
+      all: unset; box-sizing: border-box; cursor: pointer; font-family: inherit;
+      font-size: 12px; font-weight: 700; color: #fff; padding: 6px 10px;
+      border-radius: 8px; background: rgba(255,255,255,.14); white-space: nowrap;
+    }
+    .toast button:hover, .bulkbar button:hover { background: rgba(255,255,255,.26); }
+    .pill {
+      position: fixed; right: 20px; bottom: 20px; display: none;
+      align-items: center; gap: 6px; padding: 10px 14px; border-radius: 999px;
+      background: #ff2d6f; box-shadow: 0 4px 16px rgba(0,0,0,.35); font-size: 13px;
+    }
+    .pill:hover { background: #ff4d84; }
+    .pill.show { display: flex; }
+    .pill svg { width: 16px; height: 16px; fill: #fff; }
+    .bulkbar {
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+      display: none; align-items: center; justify-content: center; gap: 8px;
+      flex-wrap: wrap; max-width: calc(100vw - 24px); padding: 10px 12px;
+      border-radius: 12px; background: rgba(20,20,20,.96);
+      box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: 13px;
+    }
+    .bulkbar.show { display: flex; }
+    .bulkbar .primary { background: #ff2d6f; }
+    .bulkbar .primary:hover { background: #ff4d84; }
+    .bulkbar select {
+      background: rgba(255,255,255,.1); color: #fff;
+      border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
+      font-family: inherit; font-size: 12px; font-weight: 600; padding: 4px;
+    }
+    .bulkbar select option { background: #222; color: #fff; }
+    .bulkbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,.2); }
+    .bulkbar .count { font-weight: 700; min-width: 80px; text-align: center; }
   `;
   shadow.appendChild(style);
 
@@ -334,7 +460,18 @@
     autoNext:
       '<svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6h2v12h-2z"/></svg>',
     download:
-      '<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>'
+      '<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>',
+    // Stack with a down arrow — "download all" (carousel / stories zip).
+    downloadAll:
+      '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-1 8-5 5-5-5h3V5h4v5h3z"/></svg>',
+    vol:
+      '<svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
+    mute:
+      '<svg viewBox="0 0 24 24"><path d="M16.5 12a4.5 4.5 0 0 0-2.5-4v2.2l2.4 2.4c.1-.2.1-.4.1-.6zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A9 9 0 0 0 14 3.2v2.1c2.9.9 5 3.5 5 6.7zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.2 4.2c-.7.5-1.4.9-2.2 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3L4.3 3zM12 4 9.9 6.1 12 8.2V4z"/></svg>',
+    fullscreen:
+      '<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
+    pip:
+      '<svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8V7zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18v14z"/></svg>'
   };
 
   // ---- Build bar ------------------------------------------------------
@@ -354,9 +491,38 @@
   const thumb = mkDiv("thumb");
   track.append(rail, buffered, fill, thumb);
   const durTime = mkSpan("time dur", "0:00");
-  const speedBtn = mkBtn("speed", null, "Playback speed");
+  // Volume: button toggles sound, hovering reveals a vertical slider.
+  const volWrap = mkDiv("pop-wrap vol-wrap");
+  const volBtn = mkBtn("small", IC.vol, "Sound (m) — scroll or Shift+↑/↓ for volume");
+  const volPop = mkDiv("pop");
+  const volBox = mkDiv("pop-inner volbox");
+  const volRail = mkDiv("volrail");
+  const volFill = mkDiv("volfill");
+  const volThumb = mkDiv("volthumb");
+  volRail.append(volFill, volThumb);
+  volBox.appendChild(volRail);
+  volPop.appendChild(volBox);
+  volWrap.append(volBtn, volPop);
+
+  // Speed: button opens a menu of rates.
+  const speedWrap = mkDiv("pop-wrap speed-wrap");
+  const speedBtn = mkBtn("speed", null, "Playback speed (< / >)");
   speedBtn.textContent = "1×";
+  const speedPop = mkDiv("pop");
+  const speedMenu = mkDiv("pop-inner speedmenu");
+  const speedItems = SPEEDS.map(function (sp) {
+    const b = document.createElement("button");
+    b.textContent = sp + "×";
+    b.__speed = sp;
+    speedMenu.appendChild(b);
+    return b;
+  });
+  speedPop.appendChild(speedMenu);
+  speedWrap.append(speedBtn, speedPop);
+
   const autoNextBtn = mkBtn("small", IC.autoNext, "Auto-next reel (a)");
+  const pipBtn = mkBtn("small pipbtn", IC.pip, "Picture-in-picture (p)");
+  const fsBtn = mkBtn("small", IC.fullscreen, "Fullscreen (f)");
   const igSlot = mkDiv("ig-slot");
 
   bar.append(
@@ -366,8 +532,11 @@
     curTime,
     track,
     durTime,
-    speedBtn,
+    volWrap,
+    speedWrap,
     autoNextBtn,
+    pipBtn,
+    fsBtn,
     igSlot
   );
   shadow.appendChild(bar);
@@ -383,6 +552,57 @@
   }
   const imgDl = mkDlBtn("Download video (d)");
   const postDl = mkDlBtn("Download image");
+  const storyDl = mkDlBtn("Download this story (d)");
+  // One "download all" button, pinned under the single-download button:
+  // every slide of a carousel post, or every story of the open reel/highlight.
+  const zipDl = mkDlBtn("Download all as zip (Shift+D)");
+  zipDl.innerHTML = IC.downloadAll;
+
+  // Hold-to-2× badge.
+  const holdBadge = mkDiv("ui badge");
+  holdBadge.textContent = HOLD_SPEED + "× ▶▶";
+
+  // Progress toast for zip / bulk jobs.
+  const toastEl = mkDiv("ui toast");
+  const toastText = mkSpan("", "");
+  const toastCancel = document.createElement("button");
+  toastCancel.textContent = "Cancel";
+  toastEl.append(toastText, toastCancel);
+
+  // Profile pages: "Bulk download" pill → selection toolbar.
+  const bulkPill = document.createElement("button");
+  bulkPill.className = "ui pill";
+  bulkPill.innerHTML = IC.downloadAll + "<span>Bulk download</span>";
+  const bulkBar = mkDiv("ui bulkbar");
+  const bulkCount = mkSpan("count", "0 selected");
+  const bulkSelAll = document.createElement("button");
+  bulkSelAll.textContent = "Select all loaded";
+  const bulkDlSel = document.createElement("button");
+  bulkDlSel.className = "primary";
+  bulkDlSel.textContent = "Download selected";
+  const bulkLatestN = document.createElement("select");
+  [25, 50, 100, 200].forEach(function (n) {
+    const o = document.createElement("option");
+    o.value = String(n);
+    o.textContent = "Latest " + n;
+    if (n === 50) o.selected = true;
+    bulkLatestN.appendChild(o);
+  });
+  const bulkDlLatest = document.createElement("button");
+  bulkDlLatest.textContent = "Download latest";
+  const bulkClose = document.createElement("button");
+  bulkClose.textContent = "✕";
+  bulkClose.title = "Exit bulk download";
+  bulkBar.append(
+    bulkCount,
+    bulkSelAll,
+    bulkDlSel,
+    mkDiv("sep"),
+    bulkLatestN,
+    bulkDlLatest,
+    bulkClose
+  );
+  shadow.append(holdBadge, toastEl, bulkPill, bulkBar);
 
   function mount() {
     (document.body || document.documentElement).appendChild(hostEl);
@@ -459,6 +679,32 @@
     return { left: left, top: top, right: right, bottom: bottom };
   }
 
+  // Opening a post from explore / a profile grid shows it in a modal while
+  // the grid — autoplaying previews included — stays mounted underneath.
+  // Hit-test the video's visible center: if a dialog that doesn't contain
+  // this video sits on top, the video is covered and must not get the bar.
+  function coveredByDialog(v, c) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cx = (Math.max(c.left, 0) + Math.min(c.right, vw)) / 2;
+    const cy = (Math.max(c.top, 0) + Math.min(c.bottom, vh)) / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    if (!hit || hit === hostEl) return false; // our overlay isn't cover
+    if (hit === v) return false;
+    const dlg = hit.closest('[role="dialog"]');
+    if (dlg && !dlg.contains(v)) return true;
+    // Not every cover is a dialog — the reel viewer opened from explore is a
+    // plain full-page layer. Instagram's own player overlays share a wrapper
+    // about the size of the video; a foreign layer only meets the video much
+    // higher up, in an ancestor far larger than it.
+    let anc = v.parentElement;
+    while (anc && !anc.contains(hit)) anc = anc.parentElement;
+    if (!anc) return true;
+    const ar = anc.getBoundingClientRect();
+    const r = v.getBoundingClientRect();
+    return ar.width * ar.height > 3 * r.width * r.height;
+  }
+
   function pickActiveVideo() {
     const vids = document.querySelectorAll("video");
     let best = null;
@@ -474,6 +720,7 @@
       const visH = Math.max(0, Math.min(c.bottom, vh) - Math.max(c.top, 0));
       let score = visW * visH;
       if (score <= 0) return;
+      if (coveredByDialog(v, c)) return; // explore grid behind a post modal
       if (!v.paused && !v.ended) score *= 3; // strongly prefer the one playing
       if (score > bestScore) {
         bestScore = score;
@@ -526,6 +773,13 @@
 
   function onStories() {
     return /^\/stories\//.test(location.pathname);
+  }
+
+  // Explore (/explore, /explore/tags/…, /explore/locations/…) is a grid of
+  // autoplaying previews — no seek bar there. Opening a tile navigates to
+  // /p/… or /reel/…, where the bar comes back.
+  function onExplore() {
+    return /^\/explore(\/|$)/.test(location.pathname);
   }
 
   // The media object in IG's React props carries direct CDN URLs —
@@ -747,17 +1001,21 @@
   // (fetch + save) settles; further downloads are ignored meanwhile.
   let dlBusy = false;
   function runDownload(btn, thunk) {
-    if (dlBusy || onStories() || !settings.downloads) return;
+    if (dlBusy || !settings.downloads) return;
     dlBusy = true;
     btn.classList.add("loading");
     const done = function () {
       dlBusy = false;
       btn.classList.remove("loading");
     };
-    Promise.resolve(thunk()).then(done, done);
+    Promise.resolve()
+      .then(thunk)
+      .then(done, done);
   }
   function triggerDownload() {
-    if (activeVideo) {
+    if (onStories()) {
+      if (storyDl.__el) runDownload(storyDl, downloadStory);
+    } else if (activeVideo) {
       runDownload(imgDl, downloadActiveVideo);
     } else if (postDl.__img) {
       runDownload(postDl, function () {
@@ -766,7 +1024,7 @@
     }
   }
 
-  // Image downloads only make sense on feed / post / explore pages. On reel
+  // Image downloads only make sense on feed / post pages. On reel
   // and story pages any qualifying <img> is a leftover from the previous SPA
   // page (IG keeps it mounted) or a poster — pinning a button to it puts a
   // stray icon over the reel.
@@ -774,7 +1032,7 @@
     return !/^\/(reels?(\/|$)|stories\/)/.test(location.pathname);
   }
 
-  function pinDlBtn(btn, el) {
+  function pinDlBtn(btn, el, dy) {
     if (!el) {
       btn.style.display = "none";
       return;
@@ -782,23 +1040,165 @@
     const r = el.getBoundingClientRect();
     btn.style.display = "flex";
     btn.style.left = Math.min(r.right, window.innerWidth) - 44 + "px";
-    btn.style.top = Math.max(r.top, 0) + 8 + "px";
+    btn.style.top = Math.max(r.top, 0) + (dy || 8) + "px";
   }
 
-  // Two floating buttons at the top-right of the active media: one on the
+  // ---- Stories ----------------------------------------------------------
+  // The story on screen: the large video or image straddling the viewport's
+  // horizontal center (neighbouring stories sit off to the sides). Cached
+  // briefly — this runs every frame and scans every <img>.
+  let storyPickAt = 0;
+  let storyPick = null;
+  function pickStoryMedia() {
+    const now = performance.now();
+    if (now - storyPickAt < 200 && (!storyPick || storyPick.isConnected)) {
+      return storyPick;
+    }
+    storyPickAt = now;
+    const vh = window.innerHeight;
+    const cx = window.innerWidth / 2;
+    let best = null;
+    let bestA = 0;
+    document.querySelectorAll("video, img").forEach(function (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 200 || r.height < 300) return;
+      if (r.left > cx || r.right < cx || r.bottom < 0 || r.top > vh) return;
+      const isVideo = el.tagName === "VIDEO";
+      if (!isVideo && /profile picture/i.test(el.getAttribute("alt") || "")) return;
+      let a = r.width * r.height;
+      if (isVideo) a *= 2; // a video story also renders a poster image
+      if (a > bestA) {
+        bestA = a;
+        best = el;
+      }
+    });
+    storyPick = best;
+    return best;
+  }
+
+  function extFromUrl(url, fallback) {
+    const m = /\.(jpe?g|png|webp|heic|mp4|mov)(?:[?#]|$)/i.exec(
+      String(url).split("?")[0] + "?"
+    );
+    return m ? m[1].toLowerCase().replace("jpeg", "jpg") : fallback;
+  }
+
+  // /stories/<user>/<pk>/ → { user, pk }; /stories/highlights/<id>/ → { highlight }.
+  function storyRef() {
+    const h = location.pathname.match(/^\/stories\/highlights\/(\d+)/);
+    if (h) return { highlight: h[1] };
+    const m = location.pathname.match(/^\/stories\/([^/]+)(?:\/(\d+))?/);
+    return m ? { user: m[1], pk: m[2] || null } : null;
+  }
+
+  // The story being shown. The DOM source comes first: React props near a
+  // story hold the whole reel, so the generic prop walk can return a
+  // neighbouring item. The media-info API (by the pk in the URL) covers
+  // blob: video sources.
+  function downloadStory() {
+    const el = storyDl.__el;
+    if (!el) return Promise.resolve();
+    const ref = storyRef() || {};
+    const isVideo = el.tagName === "VIDEO";
+    const base =
+      "instagram-story-" +
+      (ref.user || (ref.highlight ? "highlight-" + ref.highlight : "")) +
+      (ref.pk ? "-" + ref.pk : "-" + Date.now());
+    let url = null;
+    if (isVideo) {
+      const src = el.currentSrc || el.src || "";
+      if (/^https?:/.test(src)) url = src;
+    } else {
+      url = bestImageUrl(el);
+    }
+    if (url) {
+      return downloadUrl(url, base + "." + extFromUrl(url, isVideo ? "mp4" : "jpg"));
+    }
+    const viaApi = ref.pk
+      ? fetchMediaInfo(ref.pk).catch(function () {
+          return null;
+        })
+      : Promise.resolve(null);
+    return viaApi.then(function (item) {
+      const m = item || reactMedia(el);
+      const u = isVideo ? videoUrlFrom(m) : imageUrlFrom(m);
+      if (u) return downloadUrl(u, base + "." + extFromUrl(u, isVideo ? "mp4" : "jpg"));
+      toast("Couldn't find this story's file.", { ms: 4000 });
+    });
+  }
+
+  // ---- Carousel detection -----------------------------------------------
+  // A carousel post renders its slides as <li>s in a <ul>, with Next / Go
+  // back arrows laid over the media. (The post modal has its own Next /
+  // Back arrows too, but those sit outside the media's box.)
+  function isCarousel(el) {
+    const now = performance.now();
+    if (el.__rsCarAt && now - el.__rsCarAt < 600) return el.__rsCar;
+    el.__rsCarAt = now;
+    let found = !!(el.closest("li") && el.closest("ul"));
+    if (!found) {
+      const r = el.getBoundingClientRect();
+      let root = el.parentElement;
+      for (let i = 0; i < 10 && root && !found; i++, root = root.parentElement) {
+        const btns = root.querySelectorAll(
+          'button[aria-label="Next"], button[aria-label="Go back"]'
+        );
+        for (let k = 0; k < btns.length; k++) {
+          const br = btns[k].getBoundingClientRect();
+          const bx = br.left + br.width / 2;
+          const by = br.top + br.height / 2;
+          if (bx > r.left && bx < r.right && by > r.top && by < r.bottom) {
+            found = true;
+            break;
+          }
+        }
+        if (btns.length) break;
+      }
+    }
+    el.__rsCar = found;
+    return found;
+  }
+
+  // Floating buttons at the top-right of the active media: one on the
   // playing video, one on the main post image — both can show at once in
-  // the feed. Neither on stories.
+  // the feed — plus "download all" under them on carousels. Stories get
+  // their own pair, placed below Instagram's story header controls.
+  // Nothing at all on explore.
   function updateImgDl(v) {
-    if (!settings.downloads) {
+    if (!settings.downloads || onExplore()) {
+      pinDlBtn(imgDl, null);
+      pinDlBtn(postDl, null);
+      pinDlBtn(storyDl, null);
+      pinDlBtn(zipDl, null);
+      postDl.__img = null;
+      storyDl.__el = null;
+      zipDl.__el = null;
+      return;
+    }
+    if (onStories()) {
+      const el = pickStoryMedia();
       pinDlBtn(imgDl, null);
       pinDlBtn(postDl, null);
       postDl.__img = null;
+      storyDl.__el = el;
+      zipDl.__el = el;
+      zipDl.__mode = "stories";
+      pinDlBtn(storyDl, el, 64);
+      pinDlBtn(zipDl, el, 108);
       return;
     }
-    pinDlBtn(imgDl, onStories() ? null : v);
+    storyDl.__el = null;
+    pinDlBtn(storyDl, null);
+    pinDlBtn(imgDl, v);
     const im = imagesAllowed() ? pickActiveImage() : null;
     postDl.__img = im;
     pinDlBtn(postDl, im);
+    let car = null;
+    if (v && isCarousel(v)) car = v;
+    else if (im && isCarousel(im)) car = im;
+    zipDl.__el = car;
+    zipDl.__mode = "carousel";
+    pinDlBtn(zipDl, car, 52);
   }
 
   function positionBar(v) {
@@ -809,7 +1209,10 @@
     if (left + width > vw) width = vw - left;
     bar.style.left = left + "px";
     bar.style.width = width + "px";
-    bar.style.top = r.bottom - BAR_H + "px";
+    const compact = width < COMPACT_W;
+    bar.classList.toggle("compact", compact);
+    bar.classList.toggle("tiny", width < 400);
+    bar.style.top = r.bottom - BAR_H - (compact ? TRACK_ROW_H : 0) + "px";
   }
 
   // ---- UI update loop -------------------------------------------------
@@ -850,6 +1253,7 @@
     const sp = v.playbackRate || 1;
     const spStr = sp + "×";
     if (speedBtn.textContent !== spStr) speedBtn.textContent = spStr;
+    renderVolume(v);
   }
 
   function loop() {
@@ -860,10 +1264,11 @@
     checkLayout();
     // Same: the nav rail must stay collapsed on video-less pages too.
     keepNavCollapsed();
+    updateBulkUI();
     const v = pickActiveVideo();
     updateImgDl(v);
     checkReelLayout(v);
-    if (!v) {
+    if (!v || onExplore()) {
       hide();
       return;
     }
@@ -881,6 +1286,9 @@
       v.__rsSpeedApplied = true;
       if (settings.speed !== 1) v.playbackRate = settings.speed;
     }
+    syncVolume(v);
+    restoreSound(v);
+    enforceHold(v);
     bar.classList.add("show");
     positionBar(v);
     updateUI(v);
@@ -890,6 +1298,7 @@
   function hide() {
     if (!dragging) {
       bar.classList.remove("show");
+      speedWrap.classList.remove("open");
       activeVideo = null;
     }
   }
@@ -941,14 +1350,34 @@
       Math.min(activeVideo.duration, activeVideo.currentTime + sec)
     );
   }
-  function cycleSpeed() {
+  // Speed chosen from the menu or the < / > keys is remembered as the
+  // default for the following videos.
+  function setSpeed(rate) {
+    applySettings({ speed: rate });
+    if (activeVideo) updateUI(activeVideo);
+  }
+  function stepSpeed(dir) {
     if (!activeVideo) return;
     const cur = activeVideo.playbackRate || 1;
-    let idx = SPEEDS.indexOf(cur);
-    idx = (idx + 1) % SPEEDS.length;
-    activeVideo.playbackRate = SPEEDS[idx];
-    updateUI(activeVideo);
+    let idx = 0;
+    let bestD = Infinity;
+    SPEEDS.forEach(function (sp, i) {
+      const d = Math.abs(sp - cur);
+      if (d < bestD) {
+        bestD = d;
+        idx = i;
+      }
+    });
+    idx = Math.max(0, Math.min(SPEEDS.length - 1, idx + dir));
+    setSpeed(SPEEDS[idx]);
   }
+  function renderSpeedMenu() {
+    const cur = activeVideo ? activeVideo.playbackRate || 1 : settings.speed;
+    speedItems.forEach(function (b) {
+      b.classList.toggle("cur", b.__speed === cur);
+    });
+  }
+
   function toggleMute() {
     if (!activeVideo) return;
     const v = activeVideo;
@@ -981,12 +1410,752 @@
     }
     return null;
   }
-  function toggleIgAudio() {
+  function toggleIgAudio(noRecord) {
     if (activeVideo) activeVideo.__rsWantMuted = undefined;
     const btn = findIgAudioButton();
     if (btn) btn.click();
     else toggleMute();
+    if (!noRecord) recordSoundSoon();
   }
+
+  // ---- Volume -------------------------------------------------------------
+  // Instagram only ever mutes/unmutes — it never touches video.volume — so
+  // the level is ours: stored in settings and re-applied to every video.
+  // While a video is fullscreen (native controls) the direction flips and we
+  // adopt whatever the user sets there.
+  let volDragging = false;
+
+  function syncVolume(v) {
+    if (volDragging) return;
+    if (document.fullscreenElement === v) {
+      if (Math.abs(v.volume - settings.volume) > 0.005) {
+        settings.volume = v.volume;
+        saveSettings();
+      }
+      return;
+    }
+    if (!settings.rememberVolume && !v.__rsVolSet) return;
+    if (Math.abs(v.volume - settings.volume) > 0.005) v.volume = settings.volume;
+  }
+
+  function renderVolume(v) {
+    const muted = v.muted || v.volume === 0;
+    const st = muted ? "mute" : "vol";
+    if (volBtn.__state !== st) {
+      volBtn.__state = st;
+      volBtn.innerHTML = IC[st];
+    }
+    const pct = Math.round(v.volume * 100) + "%";
+    if (volFill.__pct !== pct) {
+      volFill.__pct = pct;
+      volFill.style.height = pct;
+      volThumb.style.bottom = pct;
+    }
+  }
+
+  // fromUser: called inside a user gesture, so unmuting is allowed.
+  function setVolume(x, fromUser) {
+    x = Math.max(0, Math.min(1, x));
+    const raised = x > settings.volume;
+    settings.volume = x;
+    saveSettings();
+    const v = activeVideo;
+    if (!v) return;
+    v.__rsVolSet = true;
+    v.volume = x;
+    // Turning the level up while muted means "I want to hear it".
+    if (fromUser && raised && v.muted) toggleIgAudio();
+    renderVolume(v);
+  }
+
+  // Remember whether sound was last on. Read back a moment after a toggle,
+  // once Instagram has applied it.
+  function recordSoundSoon() {
+    setTimeout(function () {
+      if (!activeVideo) return;
+      const on = !activeVideo.muted;
+      if (settings.wantSound !== on) {
+        settings.wantSound = on;
+        saveSettings();
+      }
+    }, 300);
+  }
+
+  // After a page load Instagram starts muted (browsers refuse unmuted
+  // autoplay). If the user last had sound on, turn it back on right after
+  // their first interaction with the page — the earliest moment allowed.
+  let soundGesture = false;
+  let soundRestored = false;
+  function restoreSound(v) {
+    if (soundRestored || !soundGesture) return;
+    soundRestored = true;
+    if (!settings.wantSound || !settings.rememberVolume) return;
+    setTimeout(function () {
+      if (activeVideo === v && v.muted) toggleIgAudio(true);
+    }, 350);
+  }
+
+  function volFromPointer(e) {
+    const r = volRail.getBoundingClientRect();
+    setVolume(1 - (e.clientY - r.top) / r.height, true);
+  }
+
+  // ---- Fullscreen / picture-in-picture ----------------------------------
+  // Our bar lives outside the <video>, so it can't follow it into
+  // fullscreen — the browser's native controls take over there instead, and
+  // are removed again on exit.
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(function () {});
+      return;
+    }
+    const v = activeVideo;
+    if (!v || !v.requestFullscreen) return;
+    v.__rsFs = true;
+    v.__rsWantMuted = undefined;
+    v.controls = true;
+    v.requestFullscreen().catch(function () {
+      v.__rsFs = false;
+      v.controls = false;
+    });
+  }
+  document.addEventListener("fullscreenchange", function () {
+    if (document.fullscreenElement) return;
+    document.querySelectorAll("video").forEach(function (v) {
+      if (!v.__rsFs) return;
+      v.__rsFs = false;
+      v.controls = false;
+      recordSoundSoon();
+    });
+  });
+
+  function togglePip() {
+    if (document.pictureInPictureElement) {
+      document.exitPictureInPicture().catch(function () {});
+      return;
+    }
+    const v = activeVideo;
+    if (!v || !document.pictureInPictureEnabled || !v.requestPictureInPicture) return;
+    v.disablePictureInPicture = false;
+    v.removeAttribute("disablepictureinpicture");
+    v.requestPictureInPicture().catch(function () {});
+  }
+
+  // ---- Hold to 2× ---------------------------------------------------------
+  // Press and hold on the video: after a short delay it plays at 2× until
+  // release. The click that follows the release is swallowed so Instagram
+  // doesn't treat the hold as a pause/play tap.
+  let hold = null;
+  let swallowClickUntil = 0;
+
+  function endHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    if (hold.active) {
+      hold.v.playbackRate = hold.prevRate;
+      holdBadge.classList.remove("show");
+      swallowClickUntil = performance.now() + 350;
+    }
+    hold = null;
+  }
+  function enforceHold(v) {
+    if (!hold || !hold.active) return;
+    if (hold.v !== v) {
+      endHold();
+      return;
+    }
+    // Instagram pauses on press; keep playing while the hold lasts.
+    if (v.paused) {
+      const p = v.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    if (v.playbackRate !== HOLD_SPEED) v.playbackRate = HOLD_SPEED;
+    const r = v.getBoundingClientRect();
+    holdBadge.style.left = r.left + r.width / 2 + "px";
+    holdBadge.style.top = Math.max(r.top, 0) + 16 + "px";
+  }
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      if (e.isTrusted) soundGesture = true;
+      if (!settings.holdSpeed || e.button !== 0 || !e.isTrusted) return;
+      if (onStories() || bulkMode) return;
+      const v = activeVideo;
+      if (!v || e.target === hostEl || !(e.target instanceof Element)) return;
+      const r = v.getBoundingClientRect();
+      if (
+        e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom
+      )
+        return;
+      // Small controls laid over the video (like, mute, links) keep their
+      // normal behaviour; only the video surface itself triggers the hold.
+      const ctl = e.target.closest('a, button, [role="button"], input, textarea');
+      if (ctl) {
+        const cr = ctl.getBoundingClientRect();
+        if (cr.width * cr.height < 0.25 * r.width * r.height) return;
+      }
+      endHold();
+      const h = {
+        v: v,
+        x: e.clientX,
+        y: e.clientY,
+        active: false,
+        prevRate: v.playbackRate || 1,
+        timer: 0
+      };
+      h.timer = setTimeout(function () {
+        if (hold !== h) return;
+        h.active = true;
+        holdBadge.classList.add("show");
+        enforceHold(v);
+      }, HOLD_DELAY_MS);
+      hold = h;
+    },
+    true
+  );
+  document.addEventListener(
+    "pointermove",
+    function (e) {
+      if (!hold || hold.active) return;
+      if (Math.abs(e.clientX - hold.x) + Math.abs(e.clientY - hold.y) > 10) endHold();
+    },
+    true
+  );
+  ["pointerup", "pointercancel", "dragstart"].forEach(function (type) {
+    document.addEventListener(type, endHold, true);
+  });
+  window.addEventListener("blur", endHold);
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (e.isTrusted) soundGesture = true;
+    },
+    true
+  );
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (performance.now() < swallowClickUntil && e.target !== hostEl) {
+        swallowClickUntil = 0;
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      // A click on Instagram's own audio button changes the sound state too.
+      if (e.isTrusted && e.target instanceof Element && activeVideo) {
+        const b = findIgAudioButton();
+        if (b && b.contains(e.target)) recordSoundSoon();
+      }
+    },
+    true
+  );
+
+  // ---- Zip (store-only) ----------------------------------------------------
+  // Photos and videos are already compressed, so files are stored as-is —
+  // which keeps this to headers and a CRC, no compression library needed.
+  const CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  // files: [{ name, data: Uint8Array }] → Blob
+  function makeZip(files) {
+    const enc = new TextEncoder();
+    const d = new Date();
+    const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosDate =
+      ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    let centralSize = 0;
+    files.forEach(function (f) {
+      const name = enc.encode(f.name);
+      const crc = crc32(f.data);
+      const size = f.data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true);
+      lh.setUint16(4, 20, true); // version needed
+      lh.setUint16(6, 0x0800, true); // UTF-8 names
+      lh.setUint16(8, 0, true); // method: stored
+      lh.setUint16(10, dosTime, true);
+      lh.setUint16(12, dosDate, true);
+      lh.setUint32(14, crc, true);
+      lh.setUint32(18, size, true);
+      lh.setUint32(22, size, true);
+      lh.setUint16(26, name.length, true);
+      parts.push(lh.buffer, name, f.data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true);
+      ch.setUint16(4, 20, true);
+      ch.setUint16(6, 20, true);
+      ch.setUint16(8, 0x0800, true);
+      ch.setUint16(10, 0, true);
+      ch.setUint16(12, dosTime, true);
+      ch.setUint16(14, dosDate, true);
+      ch.setUint32(16, crc, true);
+      ch.setUint32(20, size, true);
+      ch.setUint32(24, size, true);
+      ch.setUint16(28, name.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(ch.buffer, name);
+      centralSize += 46 + name.length;
+      offset += 30 + name.length + size;
+    });
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, centralSize, true);
+    end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [end.buffer]), { type: "application/zip" });
+  }
+  // Test hook (also handy from the console).
+  window.__reelSeekerMakeZip = makeZip;
+
+  function saveBlob(blob, name) {
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () {
+      URL.revokeObjectURL(u);
+    }, 60000);
+  }
+
+  // ---- Toast ----------------------------------------------------------------
+  let toastTimer = 0;
+  // opts.cancel: show a Cancel button wired to it; opts.ms: auto-hide.
+  function toast(msg, opts) {
+    opts = opts || {};
+    toastText.textContent = msg;
+    toastCancel.style.display = opts.cancel ? "" : "none";
+    toastCancel.__fn = opts.cancel || null;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    if (opts.ms) {
+      toastTimer = setTimeout(function () {
+        toastEl.classList.remove("show");
+      }, opts.ms);
+    }
+  }
+  toastCancel.addEventListener("click", function () {
+    if (toastCancel.__fn) toastCancel.__fn();
+  });
+
+  // ---- Instagram API (throttled) ------------------------------------------
+  // Same-origin, session-authenticated calls — the ones Instagram's own web
+  // app makes. Bulk jobs issue many in a row, so they are spaced out (with
+  // jitter) and every job is capped, to stay well clear of rate limits.
+  const API_GAP_MS = 1500;
+  const MAX_BULK_POSTS = 200;
+  const ZIP_SPLIT_BYTES = 350 * 1024 * 1024;
+  let lastApiAt = 0;
+
+  function sleep(ms) {
+    return new Promise(function (res) {
+      setTimeout(res, ms);
+    });
+  }
+  async function igApi(path) {
+    const wait = lastApiAt + API_GAP_MS + Math.random() * 500 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastApiAt = Date.now();
+    const r = await fetch(location.origin + path, {
+      credentials: "include",
+      headers: { "x-ig-app-id": "936619743392459" }
+    });
+    if (!r.ok) {
+      const err = new Error("HTTP " + r.status);
+      err.status = r.status;
+      throw err;
+    }
+    return r.json();
+  }
+  function isBlocked(e) {
+    return !!e && (e.status === 401 || e.status === 403 || e.status === 429);
+  }
+  function apiErrMsg(e) {
+    return isBlocked(e)
+      ? "Instagram refused the request (rate limit, private account or not logged in). Try again later."
+      : "Couldn't reach Instagram — check your connection and try again.";
+  }
+  async function fetchItem(pk) {
+    const j = await igApi("/api/v1/media/" + pk + "/info/");
+    return (j && j.items && j.items[0]) || null;
+  }
+  const userIdCache = {};
+  async function userIdFor(username) {
+    if (userIdCache[username]) return userIdCache[username];
+    const j = await igApi(
+      "/api/v1/users/web_profile_info/?username=" + encodeURIComponent(username)
+    );
+    const id = j && j.data && j.data.user && j.data.user.id;
+    if (!id) throw new Error("no user id");
+    userIdCache[username] = id;
+    return id;
+  }
+
+  // Every file of a post / story item: all carousel slides, or the single
+  // photo or video. → [{ url, name }]
+  function entriesFor(item, userHint, tag) {
+    const user = (item.user && item.user.username) || userHint || "instagram";
+    const base = user + "_" + (tag ? tag + "_" : "") + (item.code || item.pk || item.id);
+    const slides =
+      item.carousel_media && item.carousel_media.length ? item.carousel_media : [item];
+    const out = [];
+    slides.forEach(function (m, i) {
+      const vid = videoUrlFrom(m);
+      const url = vid || imageUrlFrom(m);
+      if (!url) return;
+      out.push({
+        url: url,
+        name:
+          base +
+          (slides.length > 1 ? "_" + (i + 1) : "") +
+          "." +
+          extFromUrl(url, vid ? "mp4" : "jpg")
+      });
+    });
+    return out;
+  }
+
+  // ---- Jobs: collect → download → zip -----------------------------------
+  // One at a time. The toast shows progress and carries the Cancel button;
+  // cancelling keeps (and saves) whatever was fetched so far.
+  let job = null;
+
+  async function downloadEntries(entries, zipBase, j, say) {
+    if (entries.length === 1) {
+      say("Downloading…");
+      await downloadUrl(entries[0].url, entries[0].name);
+      return { saved: 1, failed: 0 };
+    }
+    const used = {};
+    let files = [];
+    let bytes = 0;
+    let part = 1;
+    let saved = 0;
+    let failed = 0;
+    const flush = function (final) {
+      if (!files.length) return;
+      const suffix = part > 1 || !final ? "-part" + part : "";
+      saveBlob(makeZip(files), zipBase + suffix + ".zip");
+      part++;
+      files = [];
+      bytes = 0;
+    };
+    for (let i = 0; i < entries.length; i++) {
+      if (j.cancel) break;
+      say("Downloading " + (i + 1) + " / " + entries.length + "…");
+      try {
+        const r = await fetch(entries[i].url, { credentials: "omit", mode: "cors" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const data = new Uint8Array(await r.arrayBuffer());
+        let name = entries[i].name;
+        for (let n = 2; used[name]; n++) name = entries[i].name.replace(/(\.\w+)$/, "-" + n + "$1");
+        used[name] = true;
+        files.push({ name: name, data: data });
+        bytes += data.length;
+        saved++;
+        if (bytes > ZIP_SPLIT_BYTES) flush(false);
+      } catch (e) {
+        failed++;
+      }
+      await sleep(120);
+    }
+    flush(true);
+    return { saved: saved, failed: failed };
+  }
+
+  // collect(job, say) → { entries, note? }
+  async function runJob(collect, zipBase) {
+    if (job) {
+      return;
+    }
+    const j = { cancel: false };
+    job = j;
+    const say = function (m) {
+      toast(m, {
+        cancel: function () {
+          j.cancel = true;
+          toast("Cancelling…");
+        }
+      });
+    };
+    let msg;
+    try {
+      let res;
+      try {
+        res = await collect(j, say);
+      } catch (e) {
+        res = { entries: [], note: apiErrMsg(e) };
+      }
+      const entries = (res && res.entries) || [];
+      if (!entries.length) {
+        msg = (res && res.note) || (j.cancel ? "Cancelled." : "Nothing to download.");
+      } else {
+        const out = await downloadEntries(entries, zipBase, j, say);
+        msg =
+          (j.cancel ? "Cancelled — saved " : "Saved ") +
+          out.saved +
+          (out.saved === 1 ? " file" : " files") +
+          (out.failed ? ", " + out.failed + " failed" : "") +
+          "." +
+          (res.note ? " " + res.note : "");
+      }
+    } catch (e) {
+      msg = "Download failed.";
+    }
+    job = null;
+    toast(msg, { ms: 6000 });
+  }
+
+  // Every slide of a post.
+  function collectPost(code) {
+    return async function (j, say) {
+      say("Fetching post…");
+      const pk = shortcodeToPk(code);
+      const item = pk && (await fetchItem(pk));
+      return { entries: item ? entriesFor(item) : [] };
+    };
+  }
+
+  // Every story of the open reel, or every item of the open highlight.
+  function collectStories(ref) {
+    return async function (j, say) {
+      say("Fetching stories…");
+      const key = ref.highlight
+        ? "highlight:" + ref.highlight
+        : await userIdFor(ref.user);
+      const res = await igApi(
+        "/api/v1/feed/reels_media/?reel_ids=" + encodeURIComponent(key)
+      );
+      const reel =
+        (res.reels && res.reels[key]) || (res.reels_media && res.reels_media[0]);
+      const items = (reel && reel.items) || [];
+      const user = (reel && reel.user && reel.user.username) || ref.user;
+      let entries = [];
+      items.forEach(function (it) {
+        entries = entries.concat(entriesFor(it, user, ref.highlight ? "highlight" : "story"));
+      });
+      return { entries: entries };
+    };
+  }
+
+  // Chosen posts, one media-info call each.
+  function collectCodes(codes) {
+    return async function (j, say) {
+      let entries = [];
+      let note = "";
+      for (let i = 0; i < codes.length && !j.cancel; i++) {
+        say("Fetching post " + (i + 1) + " / " + codes.length + "…");
+        try {
+          const pk = shortcodeToPk(codes[i]);
+          const item = pk && (await fetchItem(pk));
+          if (item) entries = entries.concat(entriesFor(item));
+        } catch (e) {
+          if (isBlocked(e)) {
+            note = apiErrMsg(e);
+            break;
+          }
+        }
+      }
+      return { entries: entries, note: note };
+    };
+  }
+
+  // The newest n posts of a profile, via the paged user feed (12 a page —
+  // each page already carries every file URL, so no per-post calls).
+  function collectLatest(username, n) {
+    return async function (j, say) {
+      say("Looking up @" + username + "…");
+      const uid = await userIdFor(username);
+      const items = [];
+      let maxId = "";
+      let note = "";
+      while (items.length < n && !j.cancel) {
+        say("Listing posts " + items.length + " / " + n + "…");
+        let page;
+        try {
+          page = await igApi(
+            "/api/v1/feed/user/" +
+              uid +
+              "/?count=12" +
+              (maxId ? "&max_id=" + encodeURIComponent(maxId) : "")
+          );
+        } catch (e) {
+          note = apiErrMsg(e);
+          break;
+        }
+        (page.items || []).forEach(function (it) {
+          if (items.length < n) items.push(it);
+        });
+        if (!page.more_available || !page.next_max_id) break;
+        maxId = page.next_max_id;
+      }
+      let entries = [];
+      items.forEach(function (it) {
+        entries = entries.concat(entriesFor(it, username));
+      });
+      return { entries: entries, note: note };
+    };
+  }
+
+  // The zip button: all slides of the carousel on screen, or all stories.
+  function downloadAllHere() {
+    if (!settings.downloads) return;
+    if (job) {
+      toast("A download is already running.", { ms: 2500 });
+      return;
+    }
+    if (onStories()) {
+      const ref = storyRef();
+      if (!ref) return;
+      runJob(
+        collectStories(ref),
+        "instagram-" + (ref.highlight ? "highlight-" + ref.highlight : "stories-" + ref.user)
+      );
+      return;
+    }
+    const el = zipDl.__el || activeVideo || postDl.__img;
+    const code = el && shortcodeFor(el);
+    if (!code) return;
+    runJob(collectPost(code), "instagram-" + code);
+  }
+
+  // ---- Bulk download (profile pages) ------------------------------------
+  // A pill on profile grids opens selection mode: clicking a tile ticks it
+  // instead of opening the post. "Download selected" zips the ticked posts;
+  // "Download latest" takes the newest N without any ticking.
+  const RESERVED_PATHS =
+    /^(explore|reels?|p|tv|stories|direct|accounts|about|legal|developer|web|challenge|emails|press|api|your_activity|notifications|oauth|graphql|ar|privacy|terms|session|login|signup)$/i;
+  let bulkMode = false;
+  let bulkUser = null;
+  const bulkSel = new Set();
+  let bulkAt = 0;
+
+  function profileUser() {
+    const m = location.pathname.match(
+      /^\/([A-Za-z0-9._]{1,30})\/?(?:(?:reels|tagged)\/?)?$/
+    );
+    if (!m || RESERVED_PATHS.test(m[1])) return null;
+    return m[1];
+  }
+  function gridLinks() {
+    return document.querySelectorAll(
+      'main a[href*="/p/"], main a[href*="/reel/"]'
+    );
+  }
+  function codeOfLink(a) {
+    const m = (a.getAttribute("href") || "").match(/\/(?:p|reel)\/([A-Za-z0-9_-]+)/);
+    return m ? m[1] : null;
+  }
+  function paintTiles(clear) {
+    gridLinks().forEach(function (a) {
+      const on = !clear && bulkSel.has(codeOfLink(a));
+      if (a.__rsSel === on) return;
+      a.__rsSel = on;
+      a.style.outline = on ? "4px solid #ff2d6f" : "";
+      a.style.outlineOffset = on ? "-4px" : "";
+      a.style.opacity = on ? "0.55" : "";
+    });
+  }
+  function renderBulkCount() {
+    bulkCount.textContent = bulkSel.size + " selected";
+    bulkDlSel.style.opacity = bulkSel.size ? "" : ".45";
+  }
+  function setBulkMode(on) {
+    bulkMode = on;
+    if (!on) {
+      bulkSel.clear();
+      paintTiles(true);
+    }
+    bulkUser = on ? profileUser() : null;
+    renderBulkCount();
+    bulkBar.classList.toggle("show", on);
+  }
+  // Runs every frame from the loop; the DOM work is throttled.
+  function updateBulkUI() {
+    const now = performance.now();
+    if (now - bulkAt < 300) return;
+    bulkAt = now;
+    const user = settings.downloads ? profileUser() : null;
+    if (bulkMode && user !== bulkUser) setBulkMode(false);
+    const showPill = !!user && !bulkMode && gridLinks().length > 0;
+    bulkPill.classList.toggle("show", showPill);
+    if (bulkMode) paintTiles(false);
+  }
+
+  bulkPill.addEventListener("click", function () {
+    setBulkMode(true);
+    bulkPill.classList.remove("show");
+  });
+  bulkClose.addEventListener("click", function () {
+    setBulkMode(false);
+  });
+  bulkSelAll.addEventListener("click", function () {
+    gridLinks().forEach(function (a) {
+      const c = codeOfLink(a);
+      if (c && bulkSel.size < MAX_BULK_POSTS) bulkSel.add(c);
+    });
+    renderBulkCount();
+    paintTiles(false);
+  });
+  bulkDlSel.addEventListener("click", function () {
+    if (!bulkSel.size) {
+      toast("Click posts in the grid to select them first.", { ms: 3500 });
+      return;
+    }
+    if (job) {
+      toast("A download is already running.", { ms: 2500 });
+      return;
+    }
+    const codes = Array.from(bulkSel);
+    runJob(collectCodes(codes), "instagram-" + (bulkUser || "posts") + "-" + codes.length);
+  });
+  bulkDlLatest.addEventListener("click", function () {
+    if (!bulkUser) return;
+    if (job) {
+      toast("A download is already running.", { ms: 2500 });
+      return;
+    }
+    const n = Math.min(MAX_BULK_POSTS, parseInt(bulkLatestN.value, 10) || 50);
+    runJob(collectLatest(bulkUser, n), "instagram-" + bulkUser + "-latest-" + n);
+  });
+  // Selection mode: a click on a grid tile ticks it instead of opening it.
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (!bulkMode || e.target === hostEl || !(e.target instanceof Element)) return;
+      const a = e.target.closest("a[href]");
+      const code = a && a.closest("main") && codeOfLink(a);
+      if (!code) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (bulkSel.has(code)) bulkSel.delete(code);
+      else if (bulkSel.size < MAX_BULK_POSTS) bulkSel.add(code);
+      else toast("Up to " + MAX_BULK_POSTS + " posts per download.", { ms: 3000 });
+      renderBulkCount();
+      paintTiles(false);
+    },
+    true
+  );
 
   // ---- Auto-next --------------------------------------------------------
 
@@ -1013,7 +2182,16 @@
     Object.assign(settings, patch || {});
     settings.speed = parseFloat(settings.speed) || 1;
     settings.skip = parseInt(settings.skip, 10) || 10;
+    const vol = parseFloat(settings.volume);
+    settings.volume = isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 1;
+    settings.rememberVolume = settings.rememberVolume !== false;
+    settings.holdSpeed = settings.holdSpeed !== false;
+    settings.wantSound = !!settings.wantSound;
     autoNext = !!settings.autoNext;
+    // A speed change applies to the video on screen straight away.
+    if (patch && patch.speed != null && activeVideo) {
+      activeVideo.playbackRate = settings.speed;
+    }
     saveSettings();
     renderAutoNext();
     refreshSkipUI();
@@ -1061,7 +2239,67 @@
   fwdBtn.addEventListener("click", function () {
     skip(settings.skip);
   });
-  speedBtn.addEventListener("click", cycleSpeed);
+  speedBtn.addEventListener("click", function () {
+    renderSpeedMenu();
+    speedWrap.classList.toggle("open");
+  });
+  speedItems.forEach(function (b) {
+    b.addEventListener("click", function () {
+      setSpeed(b.__speed);
+      speedWrap.classList.remove("open");
+    });
+  });
+  // Any press outside the speed control closes its menu.
+  bar.addEventListener("pointerdown", function (e) {
+    if (!speedWrap.contains(e.target)) speedWrap.classList.remove("open");
+  });
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      if (e.target !== hostEl) speedWrap.classList.remove("open");
+    },
+    true
+  );
+
+  volBtn.addEventListener("click", function () {
+    const v = activeVideo;
+    if (!v) return;
+    // Level at zero: "unmute" has to raise it, or nothing would be heard.
+    if (v.volume === 0) setVolume(0.5, true);
+    else toggleIgAudio();
+  });
+  volWrap.addEventListener(
+    "wheel",
+    function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      setVolume(settings.volume + (e.deltaY < 0 ? 0.05 : -0.05), true);
+    },
+    { passive: false }
+  );
+  volBox.addEventListener("pointerdown", function (e) {
+    volDragging = true;
+    volWrap.classList.add("dragging");
+    volBox.setPointerCapture(e.pointerId);
+    volFromPointer(e);
+    e.preventDefault();
+  });
+  volBox.addEventListener("pointermove", function (e) {
+    if (volDragging) volFromPointer(e);
+  });
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    volBox.addEventListener(type, function (e) {
+      if (!volDragging) return;
+      volDragging = false;
+      volWrap.classList.remove("dragging");
+      try {
+        volBox.releasePointerCapture(e.pointerId);
+      } catch (err) {}
+    });
+  });
+
+  fsBtn.addEventListener("click", toggleFullscreen);
+  pipBtn.addEventListener("click", togglePip);
   autoNextBtn.addEventListener("click", function () {
     setAutoNext(!autoNext);
   });
@@ -1080,11 +2318,27 @@
       });
     }
   });
-  imgDl.addEventListener("pointerdown", function (e) {
+  storyDl.addEventListener("click", function (e) {
     e.stopPropagation();
+    e.preventDefault();
+    runDownload(storyDl, downloadStory);
   });
-  postDl.addEventListener("pointerdown", function (e) {
+  zipDl.addEventListener("click", function (e) {
     e.stopPropagation();
+    e.preventDefault();
+    downloadAllHere();
+  });
+  [imgDl, postDl, storyDl, zipDl, toastEl, bulkPill, bulkBar].forEach(function (el) {
+    ["pointerdown", "mousedown", "dblclick"].forEach(function (type) {
+      el.addEventListener(type, function (e) {
+        e.stopPropagation();
+      });
+    });
+  });
+  [toastEl, bulkPill, bulkBar].forEach(function (el) {
+    el.addEventListener("click", function (e) {
+      e.stopPropagation();
+    });
   });
 
   // Seek: click + drag on the track
@@ -1137,7 +2391,6 @@
   document.addEventListener(
     "keydown",
     function (e) {
-      if (!activeVideo) return;
       const t = e.target;
       const typing =
         t &&
@@ -1145,29 +2398,30 @@
           t.tagName === "TEXTAREA" ||
           t.isContentEditable);
       if (typing) return;
+      // No video on screen: only the download keys do anything (an image
+      // post, or an image story).
+      if (!activeVideo && !/^d$/i.test(e.key)) return;
 
-      if (e.key === ",") {
-        skip(-settings.skip);
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === ".") {
-        skip(settings.skip);
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === "k" || e.key === "K") {
-        togglePlay();
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === "m" || e.key === "M") {
-        toggleIgAudio();
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === "a" || e.key === "A") {
-        setAutoNext(!autoNext);
-        e.preventDefault();
-        e.stopPropagation();
-      } else if (e.key === "d" || e.key === "D") {
-        triggerDownload();
+      // Leave browser / OS shortcuts (Ctrl+F, Cmd+D, Alt+…) alone.
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      let handled = true;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (e.key === ",") skip(-settings.skip);
+      else if (e.key === ".") skip(settings.skip);
+      else if (e.key === "<") stepSpeed(-1);
+      else if (e.key === ">") stepSpeed(1);
+      else if (e.shiftKey && e.key === "ArrowUp") setVolume(settings.volume + 0.1, true);
+      else if (e.shiftKey && e.key === "ArrowDown") setVolume(settings.volume - 0.1, true);
+      else if (key === "k") togglePlay();
+      else if (key === "m") toggleIgAudio();
+      else if (key === "a") setAutoNext(!autoNext);
+      else if (key === "f") toggleFullscreen();
+      else if (key === "p") togglePip();
+      else if (key === "d" && e.shiftKey) downloadAllHere();
+      else if (key === "d") triggerDownload();
+      else handled = false;
+      if (handled) {
         e.preventDefault();
         e.stopPropagation();
       }

@@ -1,0 +1,10 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1080, "h": 1080, "title": "Feed post 1080×1080" },
+    { "file": "Portrait.dc.html", "x": 1200, "y": 0, "w": 1080, "h": 1350, "title": "Portrait 1080×1350" }
+  ],
+  "annotations": [
+    { "id": "caption-note", "x": 0, "y": -180, "w": 620, "text": "Caption + hashtags live in the chat message.\nDownload feature is deliberately left off these graphics — Instagram tends to suppress posts promoting tools that pull media off the platform." }
+  ],
+  "launch": { "view": "canvas" }
+}
