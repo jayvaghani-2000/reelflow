@@ -4,17 +4,27 @@ Instagram Reels on the web don't give you a scrubber — you can't jump to a spo
 
 ## Features
 
+**Player controls**
+
 - **Seekable progress bar** — click anywhere on the track or drag the thumb to jump to any point in the video. Shows played and buffered progress.
-- **Play / pause** button (and the `k` key).
-- **Skip ±10 seconds** buttons, plus the `,` / `.` keys. Arrow keys are left to Instagram's own prev/next navigation.
-- **Time display** — current time and total duration.
-- **Playback speed** — click to cycle 1× → 1.25× → 1.5× → 2× → 0.5×.
-- **Auto-next** — toggle (or press `a`) to automatically jump to the next reel when the current one ends. Remembered across sessions.
-- **Download** — a floating button in the top-right corner of the current video or post image (press `d` for videos). Grabs the highest-quality version Instagram serves.
-- **Popup settings** — click the extension icon to toggle auto-next and download buttons, set a default playback speed and skip amount, and see the keyboard shortcuts.
-- **Side panel** — open Instagram in Chrome's side panel (button in the popup) and keep watching while you work in other tabs. The control bar works inside the panel too.
-- **Sound via Instagram's own control** — the bar leaves a click-through slot for Instagram's native audio button (so its global sound state stays in sync); `m` clicks it for you.
-- The bar automatically binds to whichever video is currently playing / most on-screen and follows it as you scroll.
+- **Play / pause**, **skip ±N seconds** and a **time display**.
+- **Volume** — a speaker button with a slider (hover it, scroll over it, or use `Shift+↑/↓`). It replaces Instagram's own sound button, which is hidden while the bar is showing. The level is remembered and re-applied to every video, and if you last had sound on it is switched back on after a page load, as soon as you first click or press a key (browsers block it earlier).
+- **Playback speed** — a menu from 0.25× to 3× (or the `<` / `>` keys). The speed you pick is remembered for the next videos.
+- **Hold for 2×** — press and hold on a video to play it at 2× until you let go.
+- **Auto-next** — toggle (or press `a`) to jump to the next reel when the current one ends.
+
+**Downloads**
+
+- **Reels, video posts and photos** — a floating button in the top-right corner of the media (press `d`). Grabs the highest-quality version Instagram serves.
+- **Stories and highlights** — the same button on the story viewer, for both video and photo stories.
+- **Carousels** — a second "download all" button (or `Shift+D`) saves every slide of the post as one zip.
+- **Bulk download from a profile** — a "Bulk download" pill on profile grids opens selection mode: click tiles to tick them and choose *Download selected*, or pick *Latest 25 / 50 / 100 / 200* and *Download latest*. Everything arrives as a zip (split into parts above ~350 MB). Requests to Instagram are spaced about 1.5–2 s apart and a run is capped at 200 posts, to stay clear of rate limits. A Cancel button keeps what was fetched so far.
+
+**Also**
+
+- **Popup settings** — toggle auto-next, downloads, hold-for-2× and remembered volume, and set the default speed and skip amount.
+- **Side panel** — open Instagram in Chrome's side panel (button in the popup) and keep watching while you work in other tabs.
+- The bar binds to whichever video is currently playing / most on-screen and follows it as you scroll.
 - Built entirely inside a Shadow DOM, so Instagram's styles never interfere with it.
 
 ## Install (load unpacked)
@@ -27,16 +37,20 @@ Instagram Reels on the web don't give you a scrubber — you can't jump to a spo
 ## Notes
 
 - Works **anywhere a video is on screen** — Reels (`/reels`, `/reel/...`), posts (`/p/...`), stories, and the feed. The bar hides when no video is visible.
-- No permissions, no network access, no data collection — it only reads/controls the `<video>` element already on the page.
+- No data collection, no analytics, no external servers. The only network requests are to Instagram itself: its media-info endpoint (to find a post's files) and its CDN (to fetch them). Permissions: `scripting`, `sidePanel`, `declarativeNetRequest`, and host access to instagram.com only.
+- Downloads are for content you have the right to save. Bulk downloading uses your own logged-in session; very heavy use can still get an account rate-limited by Instagram.
+- Bulk download walks the profile grid (it scrolls the page while collecting) and then asks Instagram for each post, so 200 posts take several minutes.
 - Instagram frequently changes its markup. The extension finds videos generically (by the on-screen `<video>` element) rather than relying on Instagram's class names, which makes it resilient, but if a future redesign breaks it, the detection logic in `content/content.js` (`pickActiveVideo`) is the place to adjust.
 
 ## Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
-| `,` | Back 10 seconds |
-| `.` | Forward 10 seconds |
+| `,` / `.` | Back / forward (skip amount from the popup) |
 | `k` | Play / pause |
 | `m` | Sound on/off (Instagram's native toggle) |
-| `d` | Download current video |
+| `Shift+↑` / `Shift+↓` | Volume up / down |
+| `<` / `>` | Slower / faster |
+| `d` | Download the current video, photo or story |
+| `Shift+D` | Download every slide of the current post (zip) |
 | `a` | Toggle auto-next |

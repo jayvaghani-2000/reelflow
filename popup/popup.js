@@ -8,7 +8,9 @@
   const hint = document.getElementById("hint");
   const toggles = {
     autoNext: document.getElementById("autonext"),
-    downloads: document.getElementById("downloads")
+    downloads: document.getElementById("downloads"),
+    holdSpeed: document.getElementById("holdspeed"),
+    rememberVolume: document.getElementById("remembervol")
   };
   const selects = {
     speed: document.getElementById("speed"),
@@ -17,6 +19,8 @@
   const allControls = [
     toggles.autoNext,
     toggles.downloads,
+    toggles.holdSpeed,
+    toggles.rememberVolume,
     selects.speed,
     selects.skip
   ];
@@ -58,6 +62,8 @@
 
     toggles.autoNext.checked = !!s.autoNext;
     toggles.downloads.checked = !!s.downloads;
+    toggles.holdSpeed.checked = s.holdSpeed !== false;
+    toggles.rememberVolume.checked = s.rememberVolume !== false;
     selects.speed.value = String(s.speed);
     selects.skip.value = String(s.skip);
     allControls.forEach(function (c) {
@@ -88,6 +94,12 @@
   });
   toggles.downloads.addEventListener("change", function () {
     push({ downloads: toggles.downloads.checked });
+  });
+  toggles.holdSpeed.addEventListener("change", function () {
+    push({ holdSpeed: toggles.holdSpeed.checked });
+  });
+  toggles.rememberVolume.addEventListener("change", function () {
+    push({ rememberVolume: toggles.rememberVolume.checked });
   });
   selects.speed.addEventListener("change", function () {
     push({ speed: parseFloat(selects.speed.value) });

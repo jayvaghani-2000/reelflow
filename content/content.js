@@ -1,5 +1,6 @@
 /*
- * Reel Seeker — a real progress bar for Instagram Reels on the web.
+ * ReelFlow (internally "Reel Seeker") — player controls and downloads for
+ * Instagram on the web.
  *
  * Instagram removes native <video> controls, so we overlay our own control bar
  * that binds to whichever reel video is currently active (playing / most
@@ -259,16 +260,13 @@
     #bar.show { display: flex; }
     .btn, .track { pointer-events: auto; }
 
-    /* Empty slot at the end where Instagram's own audio button sits —
-       clicks fall through the bar to it. */
-    .ig-slot { width: 36px; flex-shrink: 0; }
-
     .btn {
       background: none; border: none; color: #fff; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
       padding: 4px; border-radius: 6px; flex-shrink: 0; opacity: .95;
     }
     .btn:hover { background: rgba(255,255,255,.18); opacity: 1; }
+    .btn:focus { outline: none; }
     .btn svg { width: 20px; height: 20px; display: block; fill: #fff; }
     .btn.small svg { width: 18px; height: 18px; }
     .btn.on svg { fill: #ff2d6f; }
@@ -309,7 +307,6 @@
       height: ${BAR_H + TRACK_ROW_H}px;
     }
     #bar.compact .track { order: 1; flex: 0 0 100%; height: ${TRACK_ROW_H}px; }
-    #bar.compact .ig-slot { height: ${COMPACT_CTRL_H}px; }
     #bar.compact .time { min-width: 0; }
     #bar.compact .time.dur { text-align: left; margin-right: auto; opacity: .8; }
     #bar.compact .time.dur::before { content: "/ "; }
@@ -338,7 +335,7 @@
     @keyframes rs-spin { to { transform: rotate(360deg); } }
 
     /* Narrowest videos: drop the least-used pieces so nothing overflows. */
-    #bar.tiny .pipbtn, #bar.tiny .time.dur { display: none; }
+    #bar.tiny .time.dur { display: none; }
     #bar.tiny .time.cur { margin-right: auto; }
 
     /* Pop-ups above a bar button: volume slider (hover) and speed menu
@@ -383,7 +380,8 @@
     .speedmenu button.cur { background: #ff2d6f; }
 
     /* Floating UI outside the bar: hold-to-2× badge, progress toast, the
-       profile "Bulk download" pill and its selection toolbar. */
+       profile "Bulk download" pill and its selection toolbar. All bottom
+       centre — Instagram keeps its Messages button bottom-right. */
     .ui {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #fff; user-select: none; -webkit-user-select: none;
@@ -395,7 +393,7 @@
     }
     .badge.show { display: block; }
     .toast {
-      position: fixed; right: 20px; bottom: 72px; display: none;
+      position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); display: none;
       align-items: center; gap: 10px; max-width: 340px; padding: 10px 14px;
       border-radius: 10px; background: rgba(20,20,20,.95);
       box-shadow: 0 6px 24px rgba(0,0,0,.45); font-size: 13px; line-height: 1.35;
@@ -408,7 +406,7 @@
     }
     .toast button:hover, .bulkbar button:hover { background: rgba(255,255,255,.26); }
     .pill {
-      position: fixed; right: 20px; bottom: 20px; display: none;
+      position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: none;
       align-items: center; gap: 6px; padding: 10px 14px; border-radius: 999px;
       background: #ff2d6f; box-shadow: 0 4px 16px rgba(0,0,0,.35); font-size: 13px;
     }
@@ -433,6 +431,20 @@
     .bulkbar select option { background: #222; color: #fff; }
     .bulkbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,.2); }
     .bulkbar .count { font-weight: 700; min-width: 80px; text-align: center; }
+
+    /* Ticks over selected grid tiles. Drawn here, over the page, rather than
+       inside Instagram's tiles — touching their DOM shifts the like/comment
+       hover overlay. */
+    .marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+    .mark {
+      position: fixed; display: none; pointer-events: none;
+      border: 4px solid #ff2d6f; background: rgba(255,45,111,.2);
+    }
+    .mark::after {
+      content: "✓"; position: absolute; top: 8px; left: 8px; width: 26px;
+      height: 26px; border-radius: 50%; background: #ff2d6f; color: #fff;
+      font: 700 16px/26px sans-serif; text-align: center;
+    }
   `;
   shadow.appendChild(style);
 
@@ -467,11 +479,7 @@
     vol:
       '<svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
     mute:
-      '<svg viewBox="0 0 24 24"><path d="M16.5 12a4.5 4.5 0 0 0-2.5-4v2.2l2.4 2.4c.1-.2.1-.4.1-.6zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A9 9 0 0 0 14 3.2v2.1c2.9.9 5 3.5 5 6.7zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.2 4.2c-.7.5-1.4.9-2.2 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3L4.3 3zM12 4 9.9 6.1 12 8.2V4z"/></svg>',
-    fullscreen:
-      '<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
-    pip:
-      '<svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8V7zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18v14z"/></svg>'
+      '<svg viewBox="0 0 24 24"><path d="M16.5 12a4.5 4.5 0 0 0-2.5-4v2.2l2.4 2.4c.1-.2.1-.4.1-.6zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A9 9 0 0 0 14 3.2v2.1c2.9.9 5 3.5 5 6.7zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.2 4.2c-.7.5-1.4.9-2.2 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3L4.3 3zM12 4 9.9 6.1 12 8.2V4z"/></svg>'
   };
 
   // ---- Build bar ------------------------------------------------------
@@ -521,9 +529,6 @@
   speedWrap.append(speedBtn, speedPop);
 
   const autoNextBtn = mkBtn("small", IC.autoNext, "Auto-next reel (a)");
-  const pipBtn = mkBtn("small pipbtn", IC.pip, "Picture-in-picture (p)");
-  const fsBtn = mkBtn("small", IC.fullscreen, "Fullscreen (f)");
-  const igSlot = mkDiv("ig-slot");
 
   bar.append(
     backBtn,
@@ -534,10 +539,7 @@
     durTime,
     volWrap,
     speedWrap,
-    autoNextBtn,
-    pipBtn,
-    fsBtn,
-    igSlot
+    autoNextBtn
   );
   shadow.appendChild(bar);
 
@@ -553,8 +555,8 @@
   const imgDl = mkDlBtn("Download video (d)");
   const postDl = mkDlBtn("Download image");
   const storyDl = mkDlBtn("Download this story (d)");
-  // One "download all" button, pinned under the single-download button:
-  // every slide of a carousel post, or every story of the open reel/highlight.
+  // "Download all" — every slide of a carousel post as one zip — pinned
+  // under the single-download button.
   const zipDl = mkDlBtn("Download all as zip (Shift+D)");
   zipDl.innerHTML = IC.downloadAll;
 
@@ -602,7 +604,8 @@
     bulkDlLatest,
     bulkClose
   );
-  shadow.append(holdBadge, toastEl, bulkPill, bulkBar);
+  const marksEl = mkDiv("marks");
+  shadow.append(marksEl, holdBadge, toastEl, bulkPill, bulkBar);
 
   function mount() {
     (document.body || document.documentElement).appendChild(hostEl);
@@ -849,6 +852,30 @@
     return null;
   }
 
+  // Instagram's video player component carries the progressive (plain MP4)
+  // URLs of the exact video it is playing — the element itself streams via
+  // MSE and only has a blob: src. Unlike the generic prop walk above this can
+  // never return a neighbouring item.
+  function playerSrc(el) {
+    let fiber = null;
+    for (const k in el) {
+      if (k.indexOf("__reactFiber$") === 0) {
+        fiber = el[k];
+        break;
+      }
+    }
+    for (let d = 0; fiber && d < 30; d++, fiber = fiber.return) {
+      const impl = fiber.memoizedProps && fiber.memoizedProps.implementations;
+      if (!Array.isArray(impl)) continue;
+      for (let i = 0; i < impl.length; i++) {
+        const data = impl[i] && impl[i].data;
+        const url = data && (data.hdSrc || data.sdSrc);
+        if (typeof url === "string" && /^https?:/.test(url)) return url;
+      }
+    }
+    return null;
+  }
+
   function igFilename(m, ext) {
     const code = m && (m.code || m.pk || m.id);
     return "instagram-" + (code || Date.now()) + "." + ext;
@@ -962,7 +989,11 @@
     let url = videoUrlFrom(m);
     const src = v.currentSrc || v.src || "";
     if (!url && /^https?:/.test(src)) url = src;
-    if (url) return downloadUrl(url, igFilename(m, "mp4"));
+    if (!url) url = playerSrc(v);
+    if (url) {
+      const code = shortcodeFor(v);
+      return downloadUrl(url, igFilename(m || (code ? { code: code } : null), "mp4"));
+    }
     return apiMediaForEl(v, true).then(function (res) {
       if (res) return downloadUrl(res.url, res.name);
       console.warn("[Reel Seeker] no downloadable video URL found");
@@ -1091,10 +1122,11 @@
     return m ? { user: m[1], pk: m[2] || null } : null;
   }
 
-  // The story being shown. The DOM source comes first: React props near a
-  // story hold the whole reel, so the generic prop walk can return a
-  // neighbouring item. The media-info API (by the pk in the URL) covers
-  // blob: video sources.
+  // The story being shown. Sources tied to this exact element come first —
+  // its own https src, then the player component's MP4 URL — because React
+  // props near a story hold the whole reel, so the generic prop walk can
+  // return a neighbouring item. The media-info API (by the pk in the URL)
+  // is the fallback.
   function downloadStory() {
     const el = storyDl.__el;
     if (!el) return Promise.resolve();
@@ -1103,17 +1135,17 @@
     const base =
       "instagram-story-" +
       (ref.user || (ref.highlight ? "highlight-" + ref.highlight : "")) +
-      (ref.pk ? "-" + ref.pk : "-" + Date.now());
+      "-" +
+      (ref.pk || Date.now());
+    const fallbackExt = isVideo ? "mp4" : "jpg";
     let url = null;
     if (isVideo) {
       const src = el.currentSrc || el.src || "";
-      if (/^https?:/.test(src)) url = src;
+      url = /^https?:/.test(src) ? src : playerSrc(el);
     } else {
       url = bestImageUrl(el);
     }
-    if (url) {
-      return downloadUrl(url, base + "." + extFromUrl(url, isVideo ? "mp4" : "jpg"));
-    }
+    if (url) return downloadUrl(url, base + "." + extFromUrl(url, fallbackExt));
     const viaApi = ref.pk
       ? fetchMediaInfo(ref.pk).catch(function () {
           return null;
@@ -1122,7 +1154,7 @@
     return viaApi.then(function (item) {
       const m = item || reactMedia(el);
       const u = isVideo ? videoUrlFrom(m) : imageUrlFrom(m);
-      if (u) return downloadUrl(u, base + "." + extFromUrl(u, isVideo ? "mp4" : "jpg"));
+      if (u) return downloadUrl(u, base + "." + extFromUrl(u, fallbackExt));
       toast("Couldn't find this story's file.", { ms: 4000 });
     });
   }
@@ -1162,7 +1194,7 @@
   // Floating buttons at the top-right of the active media: one on the
   // playing video, one on the main post image — both can show at once in
   // the feed — plus "download all" under them on carousels. Stories get
-  // their own pair, placed below Instagram's story header controls.
+  // their own button, placed below Instagram's story header controls.
   // Nothing at all on explore.
   function updateImgDl(v) {
     if (!settings.downloads || onExplore()) {
@@ -1181,10 +1213,9 @@
       pinDlBtn(postDl, null);
       postDl.__img = null;
       storyDl.__el = el;
-      zipDl.__el = el;
-      zipDl.__mode = "stories";
+      zipDl.__el = null;
       pinDlBtn(storyDl, el, 64);
-      pinDlBtn(zipDl, el, 108);
+      pinDlBtn(zipDl, null);
       return;
     }
     storyDl.__el = null;
@@ -1197,7 +1228,6 @@
     if (v && isCarousel(v)) car = v;
     else if (im && isCarousel(im)) car = im;
     zipDl.__el = car;
-    zipDl.__mode = "carousel";
     pinDlBtn(zipDl, car, 52);
   }
 
@@ -1287,6 +1317,7 @@
       if (settings.speed !== 1) v.playbackRate = settings.speed;
     }
     syncVolume(v);
+    hideIgAudio();
     restoreSound(v);
     enforceHold(v);
     bar.classList.add("show");
@@ -1394,9 +1425,10 @@
   }
 
   // Instagram's own audio toggle — the small speaker button IG renders on the
-  // reel (it shows through the .ig-slot gap at the end of our bar). Clicking
-  // it (instead of muting the <video> directly) flips IG's global sound
-  // state, so the next reels follow it too.
+  // video. Clicking it (instead of muting the <video> directly) flips IG's
+  // global sound state, so the next reels follow it too. Our volume button
+  // replaces it on screen: the IG button is hidden but kept in the page, so
+  // it can still be clicked from code.
   function findIgAudioButton() {
     if (!activeVideo) return null;
     let root = activeVideo.parentElement;
@@ -1410,6 +1442,51 @@
     }
     return null;
   }
+  // Hide an Instagram overlay control together with its round backdrop: the
+  // dark circle is a wrapper around the button, the same size as it. Hidden,
+  // not removed — the audio button must stay clickable from code.
+  function hideWithBackdrop(btn) {
+    let el = btn;
+    const r = btn.getBoundingClientRect();
+    for (let i = 0; i < 3 && el.parentElement; i++) {
+      const pr = el.parentElement.getBoundingClientRect();
+      if (pr.width > r.width * 1.5 || pr.height > r.height * 1.5) break;
+      el = el.parentElement;
+    }
+    if (el.style.visibility !== "hidden") {
+      el.style.visibility = "hidden";
+      el.style.pointerEvents = "none";
+    }
+  }
+  // The "Tags" (tagged people) button Instagram lays over the bottom-left
+  // corner of feed videos — right where our bar's first button sits.
+  function findIgTagsButton() {
+    const v = activeVideo;
+    if (!v) return null;
+    const vr = v.getBoundingClientRect();
+    let root = v.parentElement;
+    for (let i = 0; i < 8 && root; i++) {
+      const svg = root.querySelector('svg[aria-label="Tags"]');
+      if (svg) {
+        const r = svg.getBoundingClientRect();
+        const inside =
+          r.left >= vr.left && r.right <= vr.right && r.top >= vr.top && r.bottom <= vr.bottom;
+        return inside ? svg.closest('button, [role="button"]') : null;
+      }
+      root = root.parentElement;
+    }
+    return null;
+  }
+  let igChromeAt = 0;
+  function hideIgAudio() {
+    const now = performance.now();
+    if (now - igChromeAt < 250) return;
+    igChromeAt = now;
+    const audio = findIgAudioButton();
+    if (audio) hideWithBackdrop(audio);
+    const tags = findIgTagsButton();
+    if (tags) hideWithBackdrop(tags);
+  }
   function toggleIgAudio(noRecord) {
     if (activeVideo) activeVideo.__rsWantMuted = undefined;
     const btn = findIgAudioButton();
@@ -1421,19 +1498,10 @@
   // ---- Volume -------------------------------------------------------------
   // Instagram only ever mutes/unmutes — it never touches video.volume — so
   // the level is ours: stored in settings and re-applied to every video.
-  // While a video is fullscreen (native controls) the direction flips and we
-  // adopt whatever the user sets there.
   let volDragging = false;
 
   function syncVolume(v) {
     if (volDragging) return;
-    if (document.fullscreenElement === v) {
-      if (Math.abs(v.volume - settings.volume) > 0.005) {
-        settings.volume = v.volume;
-        saveSettings();
-      }
-      return;
-    }
     if (!settings.rememberVolume && !v.__rsVolSet) return;
     if (Math.abs(v.volume - settings.volume) > 0.005) v.volume = settings.volume;
   }
@@ -1498,47 +1566,6 @@
   function volFromPointer(e) {
     const r = volRail.getBoundingClientRect();
     setVolume(1 - (e.clientY - r.top) / r.height, true);
-  }
-
-  // ---- Fullscreen / picture-in-picture ----------------------------------
-  // Our bar lives outside the <video>, so it can't follow it into
-  // fullscreen — the browser's native controls take over there instead, and
-  // are removed again on exit.
-  function toggleFullscreen() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(function () {});
-      return;
-    }
-    const v = activeVideo;
-    if (!v || !v.requestFullscreen) return;
-    v.__rsFs = true;
-    v.__rsWantMuted = undefined;
-    v.controls = true;
-    v.requestFullscreen().catch(function () {
-      v.__rsFs = false;
-      v.controls = false;
-    });
-  }
-  document.addEventListener("fullscreenchange", function () {
-    if (document.fullscreenElement) return;
-    document.querySelectorAll("video").forEach(function (v) {
-      if (!v.__rsFs) return;
-      v.__rsFs = false;
-      v.controls = false;
-      recordSoundSoon();
-    });
-  });
-
-  function togglePip() {
-    if (document.pictureInPictureElement) {
-      document.exitPictureInPicture().catch(function () {});
-      return;
-    }
-    const v = activeVideo;
-    if (!v || !document.pictureInPictureEnabled || !v.requestPictureInPicture) return;
-    v.disablePictureInPicture = false;
-    v.removeAttribute("disablepictureinpicture");
-    v.requestPictureInPicture().catch(function () {});
   }
 
   // ---- Hold to 2× ---------------------------------------------------------
@@ -1799,23 +1826,11 @@
     const j = await igApi("/api/v1/media/" + pk + "/info/");
     return (j && j.items && j.items[0]) || null;
   }
-  const userIdCache = {};
-  async function userIdFor(username) {
-    if (userIdCache[username]) return userIdCache[username];
-    const j = await igApi(
-      "/api/v1/users/web_profile_info/?username=" + encodeURIComponent(username)
-    );
-    const id = j && j.data && j.data.user && j.data.user.id;
-    if (!id) throw new Error("no user id");
-    userIdCache[username] = id;
-    return id;
-  }
-
-  // Every file of a post / story item: all carousel slides, or the single
-  // photo or video. → [{ url, name }]
-  function entriesFor(item, userHint, tag) {
-    const user = (item.user && item.user.username) || userHint || "instagram";
-    const base = user + "_" + (tag ? tag + "_" : "") + (item.code || item.pk || item.id);
+  // Every file of a post: all carousel slides, or the single photo or
+  // video. → [{ url, name }]
+  function entriesFor(item) {
+    const user = (item.user && item.user.username) || "instagram";
+    const base = user + "_" + (item.code || item.pk || item.id);
     const slides =
       item.carousel_media && item.carousel_media.length ? item.carousel_media : [item];
     const out = [];
@@ -1936,28 +1951,6 @@
     };
   }
 
-  // Every story of the open reel, or every item of the open highlight.
-  function collectStories(ref) {
-    return async function (j, say) {
-      say("Fetching stories…");
-      const key = ref.highlight
-        ? "highlight:" + ref.highlight
-        : await userIdFor(ref.user);
-      const res = await igApi(
-        "/api/v1/feed/reels_media/?reel_ids=" + encodeURIComponent(key)
-      );
-      const reel =
-        (res.reels && res.reels[key]) || (res.reels_media && res.reels_media[0]);
-      const items = (reel && reel.items) || [];
-      const user = (reel && reel.user && reel.user.username) || ref.user;
-      let entries = [];
-      items.forEach(function (it) {
-        entries = entries.concat(entriesFor(it, user, ref.highlight ? "highlight" : "story"));
-      });
-      return { entries: entries };
-    };
-  }
-
   // Chosen posts, one media-info call each.
   function collectCodes(codes) {
     return async function (j, say) {
@@ -1980,57 +1973,46 @@
     };
   }
 
-  // The newest n posts of a profile, via the paged user feed (12 a page —
-  // each page already carries every file URL, so no per-post calls).
-  function collectLatest(username, n) {
+  // The newest n posts of the profile grid on screen. Instagram's web app no
+  // longer exposes a paged feed endpoint, so the grid itself is the list:
+  // scroll it the way a person would until n tiles have gone by (the grid
+  // loads 12 at a time and recycles rows, hence collecting as we go), then
+  // fetch those posts like a manual selection.
+  function collectLatest(n) {
     return async function (j, say) {
-      say("Looking up @" + username + "…");
-      const uid = await userIdFor(username);
-      const items = [];
-      let maxId = "";
-      let note = "";
-      while (items.length < n && !j.cancel) {
-        say("Listing posts " + items.length + " / " + n + "…");
-        let page;
-        try {
-          page = await igApi(
-            "/api/v1/feed/user/" +
-              uid +
-              "/?count=12" +
-              (maxId ? "&max_id=" + encodeURIComponent(maxId) : "")
-          );
-        } catch (e) {
-          note = apiErrMsg(e);
-          break;
-        }
-        (page.items || []).forEach(function (it) {
-          if (items.length < n) items.push(it);
+      const codes = [];
+      const seen = {};
+      const grab = function () {
+        gridLinks().forEach(function (a) {
+          const c = codeOfLink(a);
+          if (c && !seen[c] && codes.length < n) {
+            seen[c] = true;
+            codes.push(c);
+          }
         });
-        if (!page.more_available || !page.next_max_id) break;
-        maxId = page.next_max_id;
+      };
+      const startY = window.scrollY;
+      grab();
+      let idle = 0;
+      while (codes.length < n && idle < 5 && !j.cancel) {
+        say("Finding posts " + codes.length + " / " + n + "…");
+        const before = codes.length;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        await sleep(1100);
+        grab();
+        idle = codes.length === before ? idle + 1 : 0;
       }
-      let entries = [];
-      items.forEach(function (it) {
-        entries = entries.concat(entriesFor(it, username));
-      });
-      return { entries: entries, note: note };
+      window.scrollTo(0, startY);
+      if (j.cancel || !codes.length) return { entries: [] };
+      return collectCodes(codes)(j, say);
     };
   }
 
-  // The zip button: all slides of the carousel on screen, or all stories.
+  // The zip button (and Shift+D): every slide of the post on screen.
   function downloadAllHere() {
-    if (!settings.downloads) return;
+    if (!settings.downloads || onStories()) return;
     if (job) {
       toast("A download is already running.", { ms: 2500 });
-      return;
-    }
-    if (onStories()) {
-      const ref = storyRef();
-      if (!ref) return;
-      runJob(
-        collectStories(ref),
-        "instagram-" + (ref.highlight ? "highlight-" + ref.highlight : "stories-" + ref.user)
-      );
       return;
     }
     const el = zipDl.__el || activeVideo || postDl.__img;
@@ -2066,15 +2048,33 @@
     const m = (a.getAttribute("href") || "").match(/\/(?:p|reel)\/([A-Za-z0-9_-]+)/);
     return m ? m[1] : null;
   }
+  // Ticked tiles get a frame and a check, drawn in our own overlay at the
+  // tile's on-screen position — every frame, so they follow scrolling and
+  // Instagram's row recycling. Instagram's tiles themselves are untouched.
+  const markPool = [];
   function paintTiles(clear) {
-    gridLinks().forEach(function (a) {
-      const on = !clear && bulkSel.has(codeOfLink(a));
-      if (a.__rsSel === on) return;
-      a.__rsSel = on;
-      a.style.outline = on ? "4px solid #ff2d6f" : "";
-      a.style.outlineOffset = on ? "-4px" : "";
-      a.style.opacity = on ? "0.55" : "";
-    });
+    let n = 0;
+    if (!clear && bulkSel.size) {
+      const vh = window.innerHeight;
+      gridLinks().forEach(function (a) {
+        if (!bulkSel.has(codeOfLink(a))) return;
+        const r = a.getBoundingClientRect();
+        if (r.width < 20 || r.bottom < 0 || r.top > vh) return;
+        let m = markPool[n];
+        if (!m) {
+          m = mkDiv("mark");
+          markPool[n] = m;
+          marksEl.appendChild(m);
+        }
+        m.style.display = "block";
+        m.style.left = r.left + "px";
+        m.style.top = r.top + "px";
+        m.style.width = r.width + "px";
+        m.style.height = r.height + "px";
+        n++;
+      });
+    }
+    for (let i = n; i < markPool.length; i++) markPool[i].style.display = "none";
   }
   function renderBulkCount() {
     bulkCount.textContent = bulkSel.size + " selected";
@@ -2092,6 +2092,7 @@
   }
   // Runs every frame from the loop; the DOM work is throttled.
   function updateBulkUI() {
+    if (bulkMode) paintTiles(false);
     const now = performance.now();
     if (now - bulkAt < 300) return;
     bulkAt = now;
@@ -2099,7 +2100,6 @@
     if (bulkMode && user !== bulkUser) setBulkMode(false);
     const showPill = !!user && !bulkMode && gridLinks().length > 0;
     bulkPill.classList.toggle("show", showPill);
-    if (bulkMode) paintTiles(false);
   }
 
   bulkPill.addEventListener("click", function () {
@@ -2136,7 +2136,7 @@
       return;
     }
     const n = Math.min(MAX_BULK_POSTS, parseInt(bulkLatestN.value, 10) || 50);
-    runJob(collectLatest(bulkUser, n), "instagram-" + bulkUser + "-latest-" + n);
+    runJob(collectLatest(n), "instagram-" + bulkUser + "-latest-" + n);
   });
   // Selection mode: a click on a grid tile ticks it instead of opening it.
   document.addEventListener(
@@ -2298,8 +2298,7 @@
     });
   });
 
-  fsBtn.addEventListener("click", toggleFullscreen);
-  pipBtn.addEventListener("click", togglePip);
+
   autoNextBtn.addEventListener("click", function () {
     setAutoNext(!autoNext);
   });
@@ -2416,8 +2415,6 @@
       else if (key === "k") togglePlay();
       else if (key === "m") toggleIgAudio();
       else if (key === "a") setAutoNext(!autoNext);
-      else if (key === "f") toggleFullscreen();
-      else if (key === "p") togglePip();
       else if (key === "d" && e.shiftKey) downloadAllHere();
       else if (key === "d") triggerDownload();
       else handled = false;

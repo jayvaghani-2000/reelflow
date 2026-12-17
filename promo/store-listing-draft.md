@@ -7,10 +7,10 @@ Copy-paste-ready content for every field the Developer Dashboard asks for.
 ## 1. Store listing
 
 **Name** (from manifest, 52/75 chars)
-> ReelFlow — Video Controls & Downloader for Instagram
+> Reels & Story Downloader for Instagram + Video Controls — ReelFlow
 
-**Summary** (from manifest description, 122/132 chars)
-> Seek bar, playback speed, skip, auto-next and one-click downloads for Instagram Reels and posts, plus a side panel player.
+**Summary** (from manifest description, 127/132 chars)
+> Download Instagram reels, stories, photos and carousels in one click, plus a seek bar, volume and speed controls for every video.
 
 **Category**
 > Productivity → Tools (or "Fun" — Tools ranks better for utility searches)
@@ -21,43 +21,53 @@ Copy-paste-ready content for every field the Developer Dashboard asks for.
 **Detailed description**
 
 ```
-Instagram's web player gives you almost no control — no seek bar, no speed,
-no way to skip ahead. ReelFlow fixes that.
+Instagram's web player gives you almost no control — no seek bar, no volume
+slider, no speed. ReelFlow fixes that, and adds downloads.
 
-WHAT YOU GET
+PLAYER CONTROLS
 
-► Real player controls
-A full control bar on every reel and video: a draggable seek bar with
-buffered progress, play/pause, skip back/forward, elapsed and total time,
-and playback speed (0.5× to 2×).
+► Seek bar, skip and time
+A draggable seek bar with buffered progress, play/pause, skip back/forward,
+elapsed and total time on every reel and video.
+
+► Volume that stays where you put it
+A volume slider on every video. Your level is remembered and applied to
+each new reel — no more full-blast surprises.
+
+► Speed from 0.25× to 3×
+Pick a speed from the menu and it sticks for the next videos. Press and
+hold a video to fly through at 2×.
 
 ► Auto-next
-Done with a reel? ReelFlow jumps to the next one automatically when the
-video ends. Toggle it from the bar, the popup, or the "a" key.
+Jump to the next reel automatically when one ends.
 
-► One-click downloads
-A floating download button on reels, video posts and photos saves the
-media in the highest quality Instagram serves — with a loading spinner
-while it fetches.
+DOWNLOADS
 
-► Side panel player
-Open Instagram in Chrome's side panel and keep watching while you work in
-other tabs. The control bar works inside the panel too.
+► Reels, videos and photos — one click, highest quality available.
+► Stories and highlights — video and photo stories.
+► Carousels — every slide of a post in one zip.
+► Bulk download from a profile — tick posts in the grid, or take the
+  latest 25–200, and get a zip. Requests are paced to protect your account.
 
-► Quick settings
-Click the toolbar icon to toggle auto-next and download buttons, set a
-default playback speed, and choose the skip amount (5–30s).
+ALSO
+
+► Side panel player — keep Instagram open beside your other tabs.
+► Quick settings in the toolbar popup.
 
 KEYBOARD SHORTCUTS
 
-,  skip back          .  skip forward
-k  play / pause       m  sound on / off
-d  download           a  toggle auto-next
+, .  skip back / forward      k  play / pause
+m    sound on / off           Shift+↑ ↓  volume
+< >  slower / faster          a  toggle auto-next
+d    download                 Shift+D  download all slides
 
 PRIVACY
 
 ReelFlow collects nothing. No analytics, no tracking, no external servers —
-everything runs locally in your browser, only on instagram.com.
+everything runs locally in your browser, only on instagram.com. Downloads
+are fetched directly from Instagram to your device.
+
+Only download content you have the right to save.
 
 ReelFlow is an independent project and is not affiliated with, endorsed by,
 or sponsored by Instagram or Meta Platforms, Inc.
@@ -79,7 +89,7 @@ or sponsored by Instagram or Meta Platforms, Inc.
 ## 3. Privacy tab
 
 **Single purpose description**
-> ReelFlow adds video player controls to Instagram's website: a seek bar with play/pause, skip and playback speed, optional auto-advance to the next reel, media download buttons, and a side panel for watching Instagram alongside other tabs.
+> ReelFlow adds video player controls and media downloads to Instagram's website: a seek bar with play/pause, skip, volume and playback speed, optional auto-advance to the next reel, download buttons for reels, posts, stories and carousels, bulk download from a profile grid, and a side panel for watching Instagram alongside other tabs.
 
 **Permission justifications**
 
@@ -120,7 +130,7 @@ or sponsored by Instagram or Meta Platforms, Inc.
 1. **Upload the PLAIN build, not the obfuscated one.** The Web Store rejects
    obfuscated code. Zip the source folders (manifest, content/, popup/,
    panel/, icons/, rules.json, background.js) — do NOT submit `dist/`.
-2. Manifest `version` is `1.0.0` — bump for every future upload.
+2. Manifest `version` is `1.1.0` — bump for every future upload.
 3. The install-redirect to universalcalculators.net is allowed, but the page
    must exist and load before review; a dead link risks rejection.
 4. Trademark: name keeps "for Instagram" descriptive (never leading), the

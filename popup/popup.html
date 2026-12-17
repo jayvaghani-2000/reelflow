@@ -111,7 +111,7 @@
   <div class="row">
     <div>
       <div class="label">Download buttons</div>
-      <div class="sub">Floating button on videos and images</div>
+      <div class="sub">Videos, photos, stories, carousels, bulk</div>
     </div>
     <label class="switch">
       <input type="checkbox" id="downloads" disabled />
@@ -122,14 +122,42 @@
   <div class="row">
     <div>
       <div class="label">Default speed</div>
-      <div class="sub">Applied to each new video</div>
+      <div class="sub">Also set from the bar or &lt; &gt; keys</div>
     </div>
     <select id="speed" disabled>
+      <option value="0.25">0.25&times;</option>
+      <option value="0.5">0.5&times;</option>
+      <option value="0.75">0.75&times;</option>
       <option value="1">1&times;</option>
       <option value="1.25">1.25&times;</option>
       <option value="1.5">1.5&times;</option>
+      <option value="1.75">1.75&times;</option>
       <option value="2">2&times;</option>
+      <option value="2.5">2.5&times;</option>
+      <option value="3">3&times;</option>
     </select>
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">Hold for 2&times;</div>
+      <div class="sub">Press and hold a video to speed through</div>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="holdspeed" disabled />
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="row">
+    <div>
+      <div class="label">Remember volume</div>
+      <div class="sub">Keep your level and sound on/off</div>
+    </div>
+    <label class="switch">
+      <input type="checkbox" id="remembervol" disabled />
+      <span class="slider"></span>
+    </label>
   </div>
 
   <div class="row">
@@ -153,11 +181,13 @@
 
   <h2>Keyboard shortcuts</h2>
   <div class="keys">
-    <div class="key-row"><kbd>,</kbd> Skip back</div>
-    <div class="key-row"><kbd>.</kbd> Skip forward</div>
+    <div class="key-row"><kbd>,</kbd><kbd>.</kbd> Skip back / forward</div>
     <div class="key-row"><kbd>k</kbd> Play / pause</div>
     <div class="key-row"><kbd>m</kbd> Sound on / off</div>
+    <div class="key-row"><kbd>Shift</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd> Volume</div>
+    <div class="key-row"><kbd>&lt;</kbd><kbd>&gt;</kbd> Slower / faster</div>
     <div class="key-row"><kbd>d</kbd> Download</div>
+    <div class="key-row"><kbd>Shift</kbd><kbd>d</kbd> Download all slides (zip)</div>
     <div class="key-row"><kbd>a</kbd> Toggle auto-next</div>
   </div>
 
